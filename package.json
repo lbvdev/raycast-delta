@@ -6,6 +6,6 @@
     "test": "vitest run tests"
   },
   "devDependencies": {
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

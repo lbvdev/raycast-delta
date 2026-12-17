@@ -125,7 +125,7 @@ describe("buildAnswerMarkdown", () => {
       keywords,
       error: new DeltaError("no-matching-threads"),
     });
-    expect(markdown).toContain("> No thread mentions `decide`, `gitlab`, `push`.");
+    expect(markdown).toContain("> No thread matches `decide`, `gitlab`, `push`.");
   });
 
   it("explains a thread whose history can't be loaded", () => {

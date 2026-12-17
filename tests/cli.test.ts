@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCreateThreadArgs,
+  buildMessageSearchQuery,
   buildQueryArgs,
   classifyCliError,
   countModelUses,
@@ -126,13 +127,40 @@ describe("extractKeywords", () => {
   });
 });
 
+describe("buildMessageSearchQuery", () => {
+  it("needs more than half of the words", () => {
+    expect(buildMessageSearchQuery("GitLab?")).toBe('body:"gitlab"');
+    expect(buildMessageSearchQuery("decide webpack")).toBe('(body:"webpack" AND body:"decide")');
+    expect(buildMessageSearchQuery("decide gitlab push")).toBe(
+      '(body:"decide" AND body:"gitlab") OR (body:"decide" AND body:"push") OR (body:"gitlab" AND body:"push")',
+    );
+  });
+
+  it("searches each word as written and stemmed, since Delta matches whole words", () => {
+    expect(buildMessageSearchQuery("ключами")).toBe('(body:"ключами" OR body:"ключ")');
+    expect(buildMessageSearchQuery("tests")).toBe('(body:"tests" OR body:"test")');
+  });
+
+  it("counts forms of one word once and keeps the longest five", () => {
+    expect(buildMessageSearchQuery("test tests")).toBe('(body:"tests" OR body:"test")');
+    const query = buildMessageSearchQuery("aaa bbbb ccccc dddddd eeeeeee ffffffff");
+    expect(query).not.toContain('"aaa"');
+    expect(query?.split(") OR (")).toHaveLength(10);
+  });
+
+  it("is undefined for a question without specific words", () => {
+    expect(buildMessageSearchQuery("what is it?")).toBeUndefined();
+  });
+});
+
 describe("buildQueryArgs", () => {
   it("separates the question with --, so it can't be read as an option", () => {
     expect(buildQueryArgs("-v PantryPal status?", { threadId: "t1" })).toEqual([
       "thread",
-      "query",
+      "ask",
       "--thread",
       "t1",
+      "--json",
       "--",
       "-v PantryPal status?",
     ]);
@@ -144,16 +172,17 @@ describe("buildQueryArgs", () => {
         threadId: "t1",
         model: "anthropic/claude-sonnet-4-6",
       }),
-    ).toEqual(["thread", "query", "--thread", "t1", "--model", "anthropic/claude-sonnet-4-6", "--", "Status?"]);
+    ).toEqual(["thread", "ask", "--thread", "t1", "--model", "anthropic/claude-sonnet-4-6", "--json", "--", "Status?"]);
     expect(buildQueryArgs("Status?", { threadId: "t1" })).not.toContain("--model");
   });
 
   it("limits the answer to one thread when a thread id is given", () => {
     expect(buildQueryArgs("What was decided?", { threadId: "ksQQ-id" })).toEqual([
       "thread",
-      "query",
+      "ask",
       "--thread",
       "ksQQ-id",
+      "--json",
       "--",
       "What was decided?",
     ]);
@@ -164,19 +193,20 @@ describe("buildQueryArgs with several threads", () => {
   it("repeats --thread for each one, as a follow-up on an answer's sources does", () => {
     expect(buildQueryArgs("And then?", { threadId: ["t1", "t2"], model: "a/b" })).toEqual([
       "thread",
-      "query",
+      "ask",
       "--thread",
       "t1",
       "--thread",
       "t2",
       "--model",
       "a/b",
+      "--json",
       "--",
       "And then?",
     ]);
   });
 
-  it("refuses an empty list, since Delta 0.27 only answers from named threads", () => {
+  it("refuses an empty list, since Delta only answers from threads it's pointed at", () => {
     expect(() => buildQueryArgs("PantryPal status?", { threadId: [] })).toThrow(DeltaError);
   });
 });

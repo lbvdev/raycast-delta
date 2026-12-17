@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addSearchDetails,
   buildThreadMarkdown,
   filterThreads,
   getThreadDeeplink,
@@ -7,6 +8,7 @@ import {
   getThreadWebUrl,
   isAskableQuestion,
   pickThreadsForQuestion,
+  sortThreadsByActivity,
   sortThreadsNewestFirst,
   threadMatchesSearch,
 } from "../extension/src/lib/threads";
@@ -144,7 +146,7 @@ describe("pickThreadsForQuestion", () => {
     }),
   ];
 
-  it("ranks title matches above other matches, newest first on a tie", () => {
+  it("ranks title matches above other matches, most recently active first on a tie", () => {
     expect(pickThreadsForQuestion(threads, ["gitlab", "push"]).map((thread) => thread.id)).toEqual([
       "old",
       "new",
@@ -167,5 +169,37 @@ describe("pickThreadsForQuestion", () => {
     expect(pickThreadsForQuestion(threads, ["gitlab"], 2)).toHaveLength(2);
     expect(pickThreadsForQuestion(threads, [])).toEqual([]);
     expect(pickThreadsForQuestion(threads, ["kubernetes"])).toEqual([]);
+  });
+});
+
+describe("activity and projects", () => {
+  const oldButActive = makeThread({
+    id: "active",
+    index: 1,
+    created_at_utc: "2026-11-03 13:21:34 UTC",
+    last_submitted_at_utc: "2026-12-11 11:30:58 UTC",
+    repositories: ["capy-stack"],
+  });
+  const newerButIdle = makeThread({ id: "idle", index: 2, created_at_utc: "2026-11-18 19:55:04 UTC" });
+
+  it("sorts by the last message, or by creation when nothing was sent", () => {
+    expect(sortThreadsByActivity([newerButIdle, oldButActive]).map((thread) => thread.id)).toEqual(["active", "idle"]);
+  });
+
+  it("prefers the recently active thread when two match a question equally", () => {
+    const picked = pickThreadsForQuestion([newerButIdle, oldButActive], ["pantrypal"]);
+    expect(picked.map((thread) => thread.id)).toEqual(["active", "idle"]);
+  });
+
+  it("finds threads by project", () => {
+    expect(threadMatchesSearch(oldButActive, "capy")).toBe(true);
+    expect(pickThreadsForQuestion([newerButIdle, oldButActive], ["capy-stack"])).toEqual([oldButActive]);
+  });
+
+  it("adds search details by ID and keeps threads the search didn't return", () => {
+    const hits = [{ id: "idle", last_submitted_at_utc: "2026-11-19 08:00:00 UTC", repositories: ["mapo"] }];
+    const [idle, other] = addSearchDetails([newerButIdle, makeThread({ id: "other" })], hits);
+    expect(idle).toMatchObject({ name: "PantryPal", repositories: ["mapo"], ...hits[0] });
+    expect(other).toEqual(makeThread({ id: "other" }));
   });
 });
